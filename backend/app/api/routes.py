@@ -227,21 +227,19 @@ def create_assignment(
     return _serialize_assignment(assignment)
 
 
-# L'etudiant soumet son repo GitHub -> on lance le pipeline multi-agent en arriere-plan
+# L'etudiant connecte (JWT obligatoire) soumet son repo GitHub -> pipeline multi-agent en arriere-plan
 @router.post("/submissions", response_model=SubmissionCreated)
 def create_submission(
     payload: SubmissionCreate,
     background_tasks: BackgroundTasks,
-    current_user: User | None = Depends(get_optional_user),
+    current_user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ):
     assignment = db.get(Assignment, payload.assignment_id)
     if not assignment:
         raise HTTPException(status_code=404, detail=f"TP introuvable : {payload.assignment_id}")
 
-    student_name = payload.student_name.strip()
-    if not student_name and current_user:
-        student_name = current_user.full_name
+    student_name = payload.student_name.strip() or current_user.full_name
     if not student_name:
         raise HTTPException(status_code=400, detail="Le nom de l'étudiant est requis.")
 
@@ -249,7 +247,7 @@ def create_submission(
     submission = Submission(
         id=sub_id,
         assignment_id=payload.assignment_id,
-        student_id=current_user.id if (current_user and current_user.role == "student") else None,
+        student_id=current_user.id if current_user.role == "student" else None,
         student_name=student_name,
         repo_url=str(payload.repo_url),
         status="queued",

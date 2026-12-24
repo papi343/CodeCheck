@@ -53,12 +53,16 @@ def test_validate_dependencies_accepts_valid_and_blocks_dangerous():
 
 
 def test_multiagent_trace_and_teacher_code_inspector_ready_and_failed():
+    from tests.conftest import make_student_headers
+
     with TestClient(app) as client:
-        teacher_headers = _login_demo_teacher(client)
+        teacher_headers = _login_teacher(client) if "_login_teacher" in globals() else _login_demo_teacher(client)
+        stu_headers = make_student_headers("Fatou MultiAgent")
 
         # 1. Soumission reussie
         sub_res = client.post(
             "/api/submissions",
+            headers=stu_headers,
             json={
                 "assignment_id": "tp1",
                 "repo_url": "local://bon",
@@ -137,6 +141,7 @@ def test_multiagent_trace_and_teacher_code_inspector_ready_and_failed():
         # 2. Soumission en echec (boucle infinie / timeout) : code TOUJOURS inspectable par le prof !
         broken_res = client.post(
             "/api/submissions",
+            headers=stu_headers,
             json={
                 "assignment_id": "tp1",
                 "repo_url": "local://casse",
@@ -158,7 +163,7 @@ def test_multiagent_trace_and_teacher_code_inspector_ready_and_failed():
         assert "while True" in broken_files["files"][0]["content"]
 
         # Le rapport reste accessible pour permettre au prof de valider/ajuster la note manuellement
-        broken_report = client.get(f"/api/submissions/{broken_id}/report").json()
+        broken_report = client.get(f"/api/submissions/{broken_id}/report", headers=teacher_headers).json()
         assert broken_report["status"] == "failed"
         val_res = client.post(
             f"/api/reports/{broken_report['report_id']}/validate",

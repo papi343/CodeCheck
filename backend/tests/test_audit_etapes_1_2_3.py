@@ -11,6 +11,7 @@ from app.agents.sandbox_agent import capture_repo_files
 from app.languages.docker_python import PythonDockerAdapter
 from app.main import app
 from app.reports.builder import extract_test_errors
+from tests.conftest import make_student_headers
 
 
 def _login_teacher(client: TestClient) -> dict[str, str]:
@@ -28,8 +29,10 @@ def _login_teacher(client: TestClient) -> dict[str, str]:
 def test_mock_mode_rejects_external_github_urls():
     """En mode mock, un depot GitHub inexistant ne doit JAMAIS recevoir 4/4."""
     with TestClient(app) as client:
+        stu = make_student_headers("Test Faux Repo")
         res = client.post(
             "/api/submissions",
+            headers=stu,
             json={
                 "assignment_id": "tp1",
                 "repo_url": "https://github.com/compte-inexistant/faux-repo",
@@ -49,10 +52,12 @@ def test_mock_mode_rejects_external_github_urls():
 
 
 def test_le_corrige_reste_cache_avant_la_reponse():
-    """Test exact du dossier d'audit (page 8) : aucune reponse attendue ni preuve avant reponse."""
+    """Test du dossier d'audit (page 8) : aucune reponse attendue ni preuve avant reponse."""
     with TestClient(app) as client:
+        stu = make_student_headers("Test")
         soumission = client.post(
             "/api/submissions",
+            headers=stu,
             json={
                 "assignment_id": "tp1",
                 "repo_url": "local://bon",
@@ -60,7 +65,7 @@ def test_le_corrige_reste_cache_avant_la_reponse():
             },
         ).json()["submission_id"]
 
-        rapport = client.get(f"/api/submissions/{soumission}/report").json()
+        rapport = client.get(f"/api/submissions/{soumission}/report", headers=stu).json()
         assert len(rapport["details"]) == 3
         assert all(not d["expected"] and not d["evidence"] for d in rapport["details"])
         assert rapport["agent_trace"] == []
@@ -68,6 +73,13 @@ def test_le_corrige_reste_cache_avant_la_reponse():
 
 def test_access_controls_pin_removed_and_register_protected():
     with TestClient(app) as client:
+        # 0. Soumission de TP strictement interdite sans connexion (401)
+        anon_sub = client.post(
+            "/api/submissions",
+            json={"assignment_id": "tp1", "repo_url": "local://bon", "student_name": "Anonyme"},
+        )
+        assert anon_sub.status_code == 401
+
         # 1. Liste des soumissions interdite sans authentification
         assert client.get("/api/submissions").status_code == 401
 
@@ -84,11 +96,13 @@ def test_access_controls_pin_removed_and_register_protected():
         assert bad_reg.status_code == 403
 
         # 3. Validation par ancien PIN 2026 strictement refusee
+        stu = make_student_headers("Eleve")
         sub_id = client.post(
             "/api/submissions",
+            headers=stu,
             json={"assignment_id": "tp1", "repo_url": "local://bon", "student_name": "Eleve"},
         ).json()["submission_id"]
-        rep_id = client.get(f"/api/submissions/{sub_id}/report").json()["report_id"]
+        rep_id = client.get(f"/api/submissions/{sub_id}/report", headers=stu).json()["report_id"]
         pin_res = client.post(
             f"/api/reports/{rep_id}/validate",
             json={"decision": "approved", "teacher_note": "Bypass PIN"},
@@ -138,13 +152,15 @@ def test_symlinks_and_path_traversal_are_blocked():
 
 def test_incomplete_report_shows_evaluation_in_progress_without_false_accusation():
     with TestClient(app) as client:
+        stu = make_student_headers("Eleve En Cours")
         sub_id = client.post(
             "/api/submissions",
+            headers=stu,
             json={"assignment_id": "tp1", "repo_url": "local://bon", "student_name": "Eleve En Cours"},
         ).json()["submission_id"]
 
         # Avant QCM et defi : JAMAIS d'accusation "tests_ok_but_low_understanding"
-        rep = client.get(f"/api/submissions/{sub_id}/report").json()
+        rep = client.get(f"/api/submissions/{sub_id}/report", headers=stu).json()
         assert rep["evaluation_complete"] is False
         assert "evaluation_in_progress" in rep["flags"]
         assert "tests_ok_but_low_understanding" not in rep["flags"]
@@ -153,8 +169,10 @@ def test_incomplete_report_shows_evaluation_in_progress_without_false_accusation
 
 def test_challenge_requires_open_before_submit_and_enforces_max_attempts():
     with TestClient(app) as client:
+        stu = make_student_headers("Eleve Chrono")
         sub_id = client.post(
             "/api/submissions",
+            headers=stu,
             json={"assignment_id": "tp1", "repo_url": "local://bon", "student_name": "Eleve Chrono"},
         ).json()["submission_id"]
 
@@ -211,8 +229,10 @@ def test_extract_test_errors_supports_docker_runner_format_and_uses_llm_reflects
     # En mode fallback (tests), uses_llm dans agent_trace doit etre False (pas True a tort !)
     with TestClient(app) as client:
         teacher_headers = _login_teacher(client)
+        stu = make_student_headers("Trace Check")
         sub_id = client.post(
             "/api/submissions",
+            headers=stu,
             json={"assignment_id": "tp1", "repo_url": "local://bon", "student_name": "Trace Check"},
         ).json()["submission_id"]
         rep = client.get(f"/api/submissions/{sub_id}/report", headers=teacher_headers).json()

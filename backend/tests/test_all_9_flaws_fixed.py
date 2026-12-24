@@ -39,25 +39,19 @@ def test_faille_6_gros_depot_avec_package_lock_ne_bloque_pas():
 
 
 def test_faille_9_anonyme_bloque_sur_rapport_dun_etudiant_connecte():
-    """Page 5 : un visiteur anonyme ne peut pas lire les notes d'un etudiant connecte."""
-    with TestClient(app) as client:
-        # Cree un etudiant via DB / demo token impossible si OAuth configure, donc on simule via DB
-        from app.db.database import SessionLocal
-        from app.db.models import Submission, User
-        import uuid
+    """Page 5 : un visiteur anonyme ne peut ni soumettre ni lire le rapport d'un etudiant connecte."""
+    from tests.conftest import make_student_headers
 
+    with TestClient(app) as client:
+        stu_headers = make_student_headers("Etudiant Protege")
         sub_id = client.post(
             "/api/submissions",
+            headers=stu_headers,
             json={"assignment_id": "tp1", "repo_url": "local://bon", "student_name": "Etudiant Protege"},
         ).json()["submission_id"]
 
-        with SessionLocal() as db:
-            u = User(id=str(uuid.uuid4()), role="student", full_name="Etudiant Protege", github_id=f"gh-{uuid.uuid4().hex[:6]}")
-            db.add(u)
-            db.flush()
-            sub = db.get(Submission, sub_id)
-            sub.student_id = u.id
-            db.commit()
-
         # Anonyme -> 401 refuse !
         assert client.get(f"/api/submissions/{sub_id}/report").status_code == 401
+        # Autre etudiant -> 403 refuse !
+        other_stu = make_student_headers("Autre Etudiant")
+        assert client.get(f"/api/submissions/{sub_id}/report", headers=other_stu).status_code == 403

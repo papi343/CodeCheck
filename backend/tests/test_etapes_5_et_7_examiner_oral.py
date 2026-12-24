@@ -42,8 +42,11 @@ def test_examiner_guardrails_block_unknown_tool_missing_function_missing_proof_a
             raise RuntimeError("Erreur LLM simulee")
 
     with TestClient(app) as client:
+        from tests.conftest import make_student_headers
+
         sub_id = client.post(
             "/api/submissions",
+            headers=make_student_headers("Guardrail Test"),
             json={"assignment_id": "tp1", "repo_url": "local://bon", "student_name": "Guardrail Test"},
         ).json()["submission_id"]
 
@@ -65,15 +68,21 @@ def test_examiner_guardrails_block_unknown_tool_missing_function_missing_proof_a
 
 def test_examiner_adapts_on_wrong_answer_and_varies_between_students():
     """Deux etudiants recoivent des cas differents, et une mauvaise reponse provoque une relance plus simple."""
+    from tests.conftest import make_student_headers
+
     with TestClient(app) as client:
         teacher_headers = _login_teacher(client)
+        stu_a = make_student_headers("Etudiant A")
+        stu_b = make_student_headers("Etudiant B")
 
         s1 = client.post(
             "/api/submissions",
+            headers=stu_a,
             json={"assignment_id": "tp1", "repo_url": "local://bon", "student_name": "Etudiant A"},
         ).json()["submission_id"]
         s2 = client.post(
             "/api/submissions",
+            headers=stu_b,
             json={"assignment_id": "tp1", "repo_url": "local://bon", "student_name": "Etudiant B"},
         ).json()["submission_id"]
 
@@ -115,9 +124,9 @@ def test_examiner_adapts_on_wrong_answer_and_varies_between_students():
         assert current["questions_answered"] >= 3
         assert current["bilan"]
 
-        # Fiche d'oral 2 min + reponses libres presentes pour l'enseignant (masquees pour anonyme)
-        anon_rep = client.get(f"/api/submissions/{s1}/report").json()
-        assert anon_rep["oral_sheet"] is None
+        # Fiche d'oral 2 min + reponses libres presentes pour l'enseignant (masquees pour etudiant)
+        stu_rep = client.get(f"/api/submissions/{s1}/report", headers=stu_a).json()
+        assert stu_rep["oral_sheet"] is None
 
         prof_rep = client.get(f"/api/submissions/{s1}/report", headers=teacher_headers).json()
         assert prof_rep["oral_sheet"] is not None

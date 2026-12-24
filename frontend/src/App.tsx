@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode, type FormEvent } from "react";
 import { Routes, Route, Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Sun, Moon } from "lucide-react";
+import { Lock, Sun, Moon } from "lucide-react";
 import "./App.css";
 import {
   createSubmission,
@@ -267,11 +267,15 @@ function AccueilPage() {
   }, [tpFromLink]);
 
   useEffect(() => {
-    if (user?.role === "student") {
+    if (user) {
       if (!studentName) setStudentName(user.full_name);
-      getGithubRepos()
-        .then(setRepos)
-        .catch(() => setRepos([]));
+      if (user.role === "student") {
+        getGithubRepos()
+          .then(setRepos)
+          .catch(() => setRepos([]));
+      } else {
+        setRepos([]);
+      }
     } else {
       setRepos([]);
     }
@@ -349,7 +353,48 @@ function AccueilPage() {
           <h2>Soumettre un travail</h2>
           <p>Renseignez vos informations pour lancer l'analyse de votre TP.</p>
 
-          <form className="formulaire" onSubmit={gererSoumission}>
+          {!user ? (
+            <div
+              style={{
+                marginTop: "18px",
+                padding: "24px 20px",
+                borderRadius: "12px",
+                border: "1px solid var(--bordure)",
+                background: "var(--fond-secondaire)",
+                textAlign: "center",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: "12px",
+              }}
+            >
+              <Lock size={26} strokeWidth={1.8} style={{ color: "var(--bleu-clair)" }} />
+              <strong style={{ fontSize: "16px", color: "var(--texte)" }}>
+                Connexion obligatoire pour soumettre un TP
+              </strong>
+              <p
+                style={{
+                  margin: 0,
+                  maxWidth: "460px",
+                  fontSize: "14px",
+                  color: "var(--texte-secondaire)",
+                }}
+              >
+                Connectez-vous avec votre compte GitHub afin que votre dépôt,
+                votre entretien adaptatif et votre rapport soient associés à
+                votre identité.
+              </p>
+              <a
+                href={getGithubLoginUrl()}
+                className="bouton-principal"
+                style={{ textDecoration: "none", display: "inline-block" }}
+              >
+                Se connecter avec GitHub →
+              </a>
+            </div>
+          ) : (
+            <>
+              <form className="formulaire" onSubmit={gererSoumission}>
             <label htmlFor="assignment">Identifiant du TP</label>
             {assignments.length > 0 ? (
               <select
@@ -442,17 +487,19 @@ function AccueilPage() {
             </button>
           </form>
 
-          {erreur && (
-            <p
-              role="alert"
-              className="message-erreur"
-              style={{ color: "#f87171", marginTop: "14px", fontWeight: 600 }}
-            >
-              {erreur}
-            </p>
-          )}
+              {erreur && (
+                <p
+                  role="alert"
+                  className="message-erreur"
+                  style={{ color: "#f87171", marginTop: "14px", fontWeight: 600 }}
+                >
+                  {erreur}
+                </p>
+              )}
 
-          {statut && <SuiviAnalyse statut={statut} />}
+              {statut && <SuiviAnalyse statut={statut} />}
+            </>
+          )}
         </section>
       </main>
 

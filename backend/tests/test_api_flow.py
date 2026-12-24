@@ -11,6 +11,7 @@ os.environ["TEACHER_PIN"] = "2026"
 
 from fastapi.testclient import TestClient  # noqa: E402
 from app.main import app  # noqa: E402
+from tests.conftest import make_student_headers  # noqa: E402
 
 
 def test_full_student_and_teacher_workflow():
@@ -20,9 +21,21 @@ def test_full_student_and_teacher_workflow():
         assignments = client.get("/api/assignments").json()
         assert any(a["id"] == "tp1" and a["class_code"] == "L3GL-ISI" for a in assignments)
 
-        # 2. L'etudiant soumet un depot de demo local (en mode mock, les URL GitHub externes sont refusees)
+        # 2. Soumission anonyme refusee (401), puis l'etudiant connecte soumet un depot local
+        anon_create = client.post(
+            "/api/submissions",
+            json={
+                "assignment_id": "tp1",
+                "repo_url": "local://copie_ia",
+                "student_name": "Amadou Test",
+            },
+        )
+        assert anon_create.status_code == 401
+
+        student_headers = make_student_headers("Amadou Test")
         create_res = client.post(
             "/api/submissions",
+            headers=student_headers,
             json={
                 "assignment_id": "tp1",
                 "repo_url": "local://copie_ia",
@@ -75,8 +88,8 @@ def test_full_student_and_teacher_workflow():
         assert ch_res.status_code == 200
         assert ch_res.json()["passed"] is False
 
-        # 7. Generation du rapport (scores en placeholder sur main, preuves presentes)
-        report = client.get(f"/api/submissions/{sub_id}/report").json()
+        # 7. Generation du rapport (avec le JWT etudiant proprietaire)
+        report = client.get(f"/api/submissions/{sub_id}/report", headers=student_headers).json()
         assert "scores" in report
         assert all(d["evidence"] for d in report["details"])
 
@@ -111,9 +124,11 @@ def test_full_student_and_teacher_workflow():
 
 def test_broken_repo_graceful_failure():
     with TestClient(app) as client:
+        student_headers = make_student_headers("Moussa Casse")
         # Verifie qu'un repo casse passe proprement en statut failed sans crash
         res = client.post(
             "/api/submissions",
+            headers=student_headers,
             json={
                 "assignment_id": "tp1",
                 "repo_url": "local://casse",
