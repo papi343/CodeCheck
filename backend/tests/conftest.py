@@ -5,8 +5,11 @@ from pathlib import Path
 
 # Garantit que la suite pytest reste deterministe meme si un .env local active Docker ou Gemini
 _tmp_db = Path(tempfile.gettempdir()) / "codecheck_test_suite.db"
-if _tmp_db.exists():
-    _tmp_db.unlink()
+if _tmp_db.exists() and not os.environ.get("DATABASE_URL"):
+    try:
+        _tmp_db.unlink()
+    except OSError:
+        pass
 
 os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db}"
 os.environ["TEACHER_PIN"] = "2026"

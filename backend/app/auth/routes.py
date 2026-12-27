@@ -1,6 +1,7 @@
 import hmac
 import logging
 import re
+import ssl
 import urllib.parse
 import uuid
 
@@ -25,6 +26,23 @@ from app.db.models import ClassRoom, User
 
 logger = logging.getLogger("codecheck.auth")
 router = APIRouter(prefix="/api/auth", tags=["Authentification"])
+
+
+def _build_ssl_context() -> ssl.SSLContext:
+    """Utilise le magasin de certificats systeme (Windows/macOS/Linux) + certifi
+    pour eviter CERTIFICATE_VERIFY_FAILED tout en gardant la verification TLS active.
+    """
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+
+        ctx.load_verify_locations(cafile=certifi.where())
+    except Exception:
+        pass
+    return ctx
+
+
+_SSL_CONTEXT = _build_ssl_context()
 
 
 class TeacherRegisterRequest(BaseModel):
@@ -211,6 +229,7 @@ def github_callback(
                 "redirect_uri": config.GITHUB_REDIRECT_URI,
             },
             timeout=10.0,
+            verify=_SSL_CONTEXT,
         )
         token_data = token_resp.json()
         access_token = token_data.get("access_token")
@@ -224,6 +243,7 @@ def github_callback(
                 "Accept": "application/vnd.github+json",
             },
             timeout=10.0,
+            verify=_SSL_CONTEXT,
         )
         if user_resp.status_code != 200:
             raise HTTPException(status_code=400, detail="Impossible de lire le profil GitHub.")
@@ -290,6 +310,7 @@ def github_demo_login(payload: GithubDemoLoginRequest, db: Session = Depends(get
             f"https://api.github.com/users/{login_clean}",
             headers={"Accept": "application/vnd.github+json"},
             timeout=6.0,
+            verify=_SSL_CONTEXT,
         )
     except Exception as exc:
         logger.warning("Verification GitHub impossible pour %s : %s", login_clean, exc)
@@ -352,6 +373,7 @@ def list_student_github_repos(user: User = Depends(require_user)):
             params={"sort": "updated", "per_page": 15},
             headers=headers,
             timeout=6.0,
+            verify=_SSL_CONTEXT,
         )
         if resp.status_code != 200:
             return []
